@@ -1,0 +1,93 @@
+name: Extract MapNew source archive
+
+on:
+  push:
+    branches:
+      - tools/extract-mapmod-archive
+
+permissions:
+  contents: read
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout temporary extraction branch
+        uses: actions/checkout@v4
+
+      - name: Install archive tools
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y 7zip zip
+          command -v 7zz
+
+      - name: Extract main RAR and nested archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f mapmod.rar
+          mkdir -p extracted
+          7zz x mapmod.rar -oextracted -y
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+
+          root = Path("extracted")
+          archive_suffixes = {".rar", ".zip", ".7z"}
+          max_depth = 3
+          seven_zip = "7zz"
+
+          for depth in range(max_depth):
+              candidates = sorted(
+                  p for p in root.rglob("*")
+                  if p.is_file()
+                  and p.suffix.lower() in archive_suffixes
+                  and not any(part.endswith("_expanded") for part in p.parts)
+              )
+              expanded_any = False
+              for archive in candidates:
+                  target = archive.parent / f"{archive.stem}_expanded"
+                  if target.exists():
+                      continue
+                  target.mkdir(parents=True, exist_ok=True)
+                  print(f"[depth {depth + 1}] Extracting {archive} -> {target}")
+                  result = subprocess.run(
+                      [seven_zip, "x", str(archive.resolve()), f"-o{target.resolve()}", "-y"],
+                      text=True,
+                  )
+                  if result.returncode not in (0, 1):
+                      raise SystemExit(f"Extraction failed for {archive} (exit {result.returncode})")
+                  expanded_any = True
+              if not expanded_any:
+                  break
+
+          files = sorted(p for p in root.rglob("*") if p.is_file())
+          with open("inventory.txt", "w", encoding="utf-8") as out:
+              for p in files:
+                  out.write(f"{p.stat().st_size:>12}  {p.as_posix()}\n")
+          print(f"Extracted file count: {len(files)}")
+          PY
+
+          echo "Main archive SHA-256:"
+          sha256sum mapmod.rar
+          echo "Extracted inventory:"
+          cat inventory.txt
+
+      - name: Package expanded source tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          zip -qr mapmod-expanded.zip extracted inventory.txt
+
+      - name: Upload expanded source and inventory
+        uses: actions/upload-artifact@v4
+        with:
+          name: mapmod-expanded
+          path: |
+            mapmod-expanded.zip
+            inventory.txt
+          if-no-files-found: error
+          retention-days: 7
