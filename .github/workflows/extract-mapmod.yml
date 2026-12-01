@@ -19,9 +19,18 @@ jobs:
       - name: Install archive tools
         shell: bash
         run: |
+          set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y 7zip zip
-          command -v 7zz
+          echo "Installed 7zip package files:"
+          dpkg -L 7zip | grep -E '/(7zz|7z|7zip)(s)?$' || true
+          SEVENZIP="$(dpkg -L 7zip | grep -E '/(7zz|7z|7zip)(s)?$' | head -n1 || true)"
+          if [ -z "$SEVENZIP" ]; then
+            SEVENZIP="$(find /usr/bin /usr/lib -type f \( -name '7zz' -o -name '7zzs' -o -name '7z' -o -name '7zip' \) -executable -print -quit 2>/dev/null || true)"
+          fi
+          test -n "$SEVENZIP"
+          echo "SEVENZIP=$SEVENZIP" >> "$GITHUB_ENV"
+          "$SEVENZIP" | head -n 2 || true
 
       - name: Extract main RAR and nested archives
         shell: bash
@@ -29,16 +38,17 @@ jobs:
           set -euo pipefail
           test -f mapmod.rar
           mkdir -p extracted
-          7zz x mapmod.rar -oextracted -y
+          "$SEVENZIP" x mapmod.rar -oextracted -y
 
           python3 - <<'PY'
           from pathlib import Path
+          import os
           import subprocess
 
           root = Path("extracted")
           archive_suffixes = {".rar", ".zip", ".7z"}
           max_depth = 3
-          seven_zip = "7zz"
+          seven_zip = os.environ["SEVENZIP"]
 
           for depth in range(max_depth):
               candidates = sorted(
