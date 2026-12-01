@@ -17,36 +17,29 @@ jobs:
       - name: Checkout temporary archive branch
         uses: actions/checkout@v4
 
-      - name: Select and inspect source archive
+      - name: Select and inspect source ZIP
         id: source
         shell: bash
         run: |
           set -euo pipefail
 
-          # Prefer a complete ZIP bundle. Fall back to the original RAR only
-          # when no ZIP has been uploaded to this branch yet.
           SOURCE="$(find . -maxdepth 3 -type f -iname '*.zip' ! -path './.git/*' ! -path './source-bundle.zip' | sort | head -n 1)"
           if [ -z "$SOURCE" ]; then
-            SOURCE="$(find . -maxdepth 3 -type f -iname '*.rar' ! -path './.git/*' | sort | head -n 1)"
-          fi
-          if [ -z "$SOURCE" ]; then
-            echo "No ZIP or RAR source archive found."
-            exit 1
+            echo "No source ZIP uploaded yet; waiting for the bundle."
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
 
           echo "Selected source: $SOURCE"
           cp "$SOURCE" source-bundle.zip
           sha256sum source-bundle.zip
           ls -lh source-bundle.zip
-
-          if [[ "$SOURCE" == *.zip || "$SOURCE" == *.ZIP ]]; then
-            unzip -t "$SOURCE"
-            unzip -l "$SOURCE" | head -n 100
-          else
-            file "$SOURCE"
-          fi
+          unzip -t "$SOURCE"
+          unzip -l "$SOURCE" | head -n 100
+          echo "available=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload source bundle
+        if: steps.source.outputs.available == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: mapnew-source-bundle
