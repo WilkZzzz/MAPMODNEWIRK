@@ -12,37 +12,41 @@ permissions:
 jobs:
   collect:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Checkout temporary archive branch
         uses: actions/checkout@v4
 
-      - name: Select and inspect source ZIP
+      - name: Select or download source ZIP
         id: source
         shell: bash
         run: |
           set -euo pipefail
-
           SOURCE="$(find . -maxdepth 3 -type f -iname '*.zip' ! -path './.git/*' ! -path './source-bundle.zip' | sort | head -n 1)"
           if [ -z "$SOURCE" ]; then
-            echo "No source ZIP uploaded yet; waiting for the bundle."
-            echo "available=false" >> "$GITHUB_OUTPUT"
-            exit 0
+            echo "No ZIP in branch; downloading the release asset."
+            curl -fL 'https://github.com/WilkZzzz/MAPMODNEWIRK/releases/download/Zip/mapmod.zip' -o source-bundle.zip
+            SOURCE="source-bundle.zip"
+          else
+            cp "$SOURCE" source-bundle.zip
           fi
-
-          echo "Selected source: $SOURCE"
-          cp "$SOURCE" source-bundle.zip
           sha256sum source-bundle.zip
           ls -lh source-bundle.zip
-          unzip -t "$SOURCE"
-          unzip -l "$SOURCE" | head -n 100
+          unzip -t source-bundle.zip
+          mkdir extracted
+          unzip -q source-bundle.zip -d extracted
+          find extracted -type f | sort > inventory.txt
+          echo "File count: $(wc -l < inventory.txt)"
+          head -n 300 inventory.txt
           echo "available=true" >> "$GITHUB_OUTPUT"
 
-      - name: Upload source bundle
+      - name: Upload source bundle and inventory
         if: steps.source.outputs.available == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: mapnew-source-bundle
-          path: source-bundle.zip
+          path: |
+            source-bundle.zip
+            inventory.txt
           if-no-files-found: error
           retention-days: 7
