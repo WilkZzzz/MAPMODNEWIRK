@@ -1,0 +1,31 @@
+name: Inspect MapNew release ZIP
+on:
+  push:
+    branches: [tools/extract-mapmod-archive]
+    paths: [.github/workflows/inspect-release-zip.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download release archive
+        run: curl -fL 'https://github.com/WilkZzzz/MAPMODNEWIRK/releases/download/Zip/mapmod.zip' -o mapmod.zip
+      - name: Inspect archive
+        run: |
+          sha256sum mapmod.zip
+          unzip -t mapmod.zip
+          mkdir extracted
+          unzip -q mapmod.zip -d extracted
+          find extracted -maxdepth 5 -type f | sort | head -300 > inventory.txt
+          cat inventory.txt
+      - name: Upload source archive and inventory
+        uses: actions/upload-artifact@v4
+        with:
+          name: mapmod-source-and-inventory
+          path: |
+            mapmod.zip
+            inventory.txt
+          retention-days: 7
