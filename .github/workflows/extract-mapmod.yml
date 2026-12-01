@@ -1,103 +1,55 @@
-name: Extract MapNew source archive
+name: Collect MapNew source archive
 
 on:
   push:
     branches:
       - tools/extract-mapmod-archive
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  extract:
+  collect:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
-      - name: Checkout temporary extraction branch
+      - name: Checkout temporary archive branch
         uses: actions/checkout@v4
 
-      - name: Install archive tools
+      - name: Select and inspect source archive
+        id: source
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y 7zip zip
-          echo "Installed 7zip package files:"
-          dpkg -L 7zip | grep -E '/(7zz|7z|7zip)(s)?$' || true
-          SEVENZIP="$(dpkg -L 7zip | grep -E '/(7zz|7z|7zip)(s)?$' | head -n1 || true)"
-          if [ -z "$SEVENZIP" ]; then
-            SEVENZIP="$(find /usr/bin /usr/lib -type f \( -name '7zz' -o -name '7zzs' -o -name '7z' -o -name '7zip' \) -executable -print -quit 2>/dev/null || true)"
+
+          # Prefer a complete ZIP bundle. Fall back to the original RAR only
+          # when no ZIP has been uploaded to this branch yet.
+          SOURCE="$(find . -maxdepth 3 -type f -iname '*.zip' ! -path './.git/*' ! -path './source-bundle.zip' | sort | head -n 1)"
+          if [ -z "$SOURCE" ]; then
+            SOURCE="$(find . -maxdepth 3 -type f -iname '*.rar' ! -path './.git/*' | sort | head -n 1)"
           fi
-          test -n "$SEVENZIP"
-          echo "SEVENZIP=$SEVENZIP" >> "$GITHUB_ENV"
-          "$SEVENZIP" | head -n 2 || true
+          if [ -z "$SOURCE" ]; then
+            echo "No ZIP or RAR source archive found."
+            exit 1
+          fi
 
-      - name: Extract main RAR and nested archives
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -f mapmod.rar
-          mkdir -p extracted
-          "$SEVENZIP" x mapmod.rar -oextracted -y
+          echo "Selected source: $SOURCE"
+          cp "$SOURCE" source-bundle.zip
+          sha256sum source-bundle.zip
+          ls -lh source-bundle.zip
 
-          python3 - <<'PY'
-          from pathlib import Path
-          import os
-          import subprocess
+          if [[ "$SOURCE" == *.zip || "$SOURCE" == *.ZIP ]]; then
+            unzip -t "$SOURCE"
+            unzip -l "$SOURCE" | head -n 100
+          else
+            file "$SOURCE"
+          fi
 
-          root = Path("extracted")
-          archive_suffixes = {".rar", ".zip", ".7z"}
-          max_depth = 3
-          seven_zip = os.environ["SEVENZIP"]
-
-          for depth in range(max_depth):
-              candidates = sorted(
-                  p for p in root.rglob("*")
-                  if p.is_file()
-                  and p.suffix.lower() in archive_suffixes
-                  and not any(part.endswith("_expanded") for part in p.parts)
-              )
-              expanded_any = False
-              for archive in candidates:
-                  target = archive.parent / f"{archive.stem}_expanded"
-                  if target.exists():
-                      continue
-                  target.mkdir(parents=True, exist_ok=True)
-                  print(f"[depth {depth + 1}] Extracting {archive} -> {target}")
-                  result = subprocess.run(
-                      [seven_zip, "x", str(archive.resolve()), f"-o{target.resolve()}", "-y"],
-                      text=True,
-                  )
-                  if result.returncode not in (0, 1):
-                      raise SystemExit(f"Extraction failed for {archive} (exit {result.returncode})")
-                  expanded_any = True
-              if not expanded_any:
-                  break
-
-          files = sorted(p for p in root.rglob("*") if p.is_file())
-          with open("inventory.txt", "w", encoding="utf-8") as out:
-              for p in files:
-                  out.write(f"{p.stat().st_size:>12}  {p.as_posix()}\n")
-          print(f"Extracted file count: {len(files)}")
-          PY
-
-          echo "Main archive SHA-256:"
-          sha256sum mapmod.rar
-          echo "Extracted inventory:"
-          cat inventory.txt
-
-      - name: Package expanded source tree
-        shell: bash
-        run: |
-          set -euo pipefail
-          zip -qr mapmod-expanded.zip extracted inventory.txt
-
-      - name: Upload expanded source and inventory
+      - name: Upload source bundle
         uses: actions/upload-artifact@v4
         with:
-          name: mapmod-expanded
-          path: |
-            mapmod-expanded.zip
-            inventory.txt
+          name: mapnew-source-bundle
+          path: source-bundle.zip
           if-no-files-found: error
           retention-days: 7
