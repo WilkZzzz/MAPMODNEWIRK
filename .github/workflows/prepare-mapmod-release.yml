@@ -10,18 +10,18 @@ jobs:
   package:
     runs-on: ubuntu-latest
     steps:
-      - name: Download the published mapmod.zip
+      - name: Download the published MapNew 2.2.39 release
         shell: bash
         run: |
           set -euo pipefail
-          curl --fail --location --retry 3 "https://github.com/WilkZzzz/MAPMODNEWIRK/releases/download/zipmain/mapmod.zip" --output mapmod.zip
-          echo "079929245477ef8a6f46866ce00da66ed998aa48ae3128aa98037f17105207d4  mapmod.zip" | sha256sum --check
-          unzip -t mapmod.zip
-          unzip -l mapmod.zip | sed -n '1,180p'
+          curl --fail --location --retry 3 "https://github.com/WilkZzzz/MAPMODNEWIRK/releases/download/zip2/MapNew_WorldAtlas_2.2.39_BoundedMindMap_MagicBrush.zip" --output mapnew-2.2.39.zip
+          echo "e7c524bcbfdbcded455329b300b3772dd70ea1ebb8eafbf661768e7118f66e5c  mapnew-2.2.39.zip" | sha256sum --check
+          unzip -t mapnew-2.2.39.zip
+          unzip -l mapnew-2.2.39.zip | sed -n '1,220p'
       - name: Upload source package for patching
         uses: actions/upload-artifact@v4
         with:
-          name: mapmod-2.2.39-source-package
-          path: mapmod.zip
+          name: mapnew-2.2.39-source-package
+          path: mapnew-2.2.39.zip
           if-no-files-found: error
           retention-days: 2
