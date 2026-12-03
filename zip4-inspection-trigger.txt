@@ -1,0 +1,1 @@
+Temporary trigger for inspecting the zip4 release asset. This file is not part of the MapNew source package.
