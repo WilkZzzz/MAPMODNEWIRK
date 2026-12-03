@@ -1,4 +1,4 @@
-name: Inspect MapNew release source
+name: Inspect MapNew zip3 source
 
 on:
   push:
@@ -13,22 +13,21 @@ jobs:
   inspect-release:
     runs-on: ubuntu-latest
     steps:
-      - name: Download and verify latest MapNew release
+      - name: Download and verify zip3 release asset
         shell: bash
         run: |
           set -euo pipefail
           python - <<'PY'
           import hashlib, json, pathlib, urllib.request, zipfile
-          api = "https://api.github.com/repos/WilkZzzz/MAPMODNEWIRK/releases/tags/zipmain"
+          api = "https://api.github.com/repos/WilkZzzz/MAPMODNEWIRK/releases/tags/zip3"
           req = urllib.request.Request(api, headers={"Accept":"application/vnd.github+json","User-Agent":"MapNew-Release-Inspector"})
           with urllib.request.urlopen(req) as r:
               release = json.load(r)
-          asset = next((a for a in release["assets"] if a["name"] == "mapmod.zip"), None)
+          asset = next((a for a in release["assets"] if a["name"] == "MapNew.zip"), None)
           if not asset:
-              raise SystemExit("mapmod.zip not found in zipmain release")
-          url = asset["browser_download_url"]
-          req = urllib.request.Request(url, headers={"User-Agent":"MapNew-Release-Inspector"})
-          archive = pathlib.Path("mapmod.zip")
+              raise SystemExit("MapNew.zip not found in zip3 release")
+          archive = pathlib.Path("MapNew.zip")
+          req = urllib.request.Request(asset["browser_download_url"], headers={"User-Agent":"MapNew-Release-Inspector"})
           with urllib.request.urlopen(req) as r, archive.open("wb") as w:
               while True:
                   chunk = r.read(1024 * 1024)
@@ -38,9 +37,11 @@ jobs:
           expected = asset.get("digest", "").removeprefix("sha256:")
           if expected and digest != expected:
               raise SystemExit(f"SHA256 mismatch: expected {expected}, got {digest}")
+          if digest != "189bbc6de487b19ad3819f6717a5b77ca12c8e8821e775d175cf9d2b69b17d50":
+              raise SystemExit(f"Unexpected zip3 archive digest: {digest}")
           if not zipfile.is_zipfile(archive):
               raise SystemExit("Release asset is not a valid ZIP")
-          out = pathlib.Path("mapmod-source")
+          out = pathlib.Path("mapnew-source")
           out.mkdir()
           with zipfile.ZipFile(archive) as z:
               bad = z.testzip()
@@ -52,7 +53,7 @@ jobs:
           print(f"Asset: {asset['name']} ({asset['size']} bytes)")
           print(f"SHA256: {digest}")
           print(f"Entries: {len(names)}")
-          print("\\n".join(names[:400]))
+          print("\\n".join(names[:500]))
           report = {
               "tag": release["tag_name"],
               "published_at": release["published_at"],
@@ -63,13 +64,13 @@ jobs:
           }
           pathlib.Path("release-inspection.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
           PY
-      - name: Package extracted release for source review
+      - name: Package extracted source snapshot
         shell: bash
         run: |
           set -euo pipefail
           python - <<'PY'
           import pathlib, zipfile
-          root = pathlib.Path("mapmod-source")
+          root = pathlib.Path("mapnew-source")
           with zipfile.ZipFile("mapnew-source-snapshot.zip", "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
               for p in root.rglob("*"):
                   if p.is_file():
@@ -78,13 +79,13 @@ jobs:
       - name: Upload source snapshot
         uses: actions/upload-artifact@v4
         with:
-          name: mapnew-2.2.32-source-snapshot
+          name: mapnew-zip3-source-snapshot
           path: |
             mapnew-source-snapshot.zip
             release-inspection.json
-            mapmod.zip
+            MapNew.zip
           retention-days: 7
       - name: Publish inspection summary
         if: always()
         run: |
-          echo "Source snapshot package created from the latest zipmain release." >> "$GITHUB_STEP_SUMMARY"
+          echo "Source snapshot package created from zip3 release." >> "$GITHUB_STEP_SUMMARY"
